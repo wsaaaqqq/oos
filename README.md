@@ -1,5 +1,8 @@
 # oos — OpenCode Session Finder
 
+> [!IMPORTANT]
+> This repository is for OpenCode v1. If you use OpenCode v2, see [oos for OpenCode v2](https://github.com/wsaaaqqq/opencode_v2_tool_oos).
+
 > TUI interactive fuzzy finder for [OpenCode](https://opencode.ai) sessions. Search across all sessions from all projects at once — find any conversation by keyword and resume instantly.
 
 <p align="center">
