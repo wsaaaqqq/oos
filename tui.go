@@ -53,6 +53,7 @@ type model struct {
 	width         int
 	height        int
 	err           error
+	launchErr     error
 }
 
 // initialSessionLimit is how many recent sessions are loaded before the first
@@ -260,26 +261,20 @@ func (m model) msgMap() map[string][]string {
 	return m.allMsgs
 }
 
-// shortcutKey maps an Option/Alt key press to its action, or 0. macOS
-// terminals that leave Option at Normal send a composed character instead of
-// a Meta key, so both forms are accepted (see optionAliases).
+// shortcutKey only handles Alt/Meta key presses so ordinary text reaches search.
 func shortcutKey(msg tea.KeyMsg) rune {
-	if len(msg.Runes) != 1 || msg.Paste {
+	if !msg.Alt || len(msg.Runes) != 1 || msg.Paste {
 		return 0
 	}
-	r := msg.Runes[0]
-	if msg.Alt {
-		switch r {
-		case 's', 'S':
-			return actQuestions
-		case 'q', 'Q':
-			return actCopy
-		case 'm', 'M':
-			return actMonitor
-		}
-		return 0
+	switch msg.Runes[0] {
+	case 's', 'S':
+		return actQuestions
+	case 'q', 'Q':
+		return actCopy
+	case 'm', 'M':
+		return actMonitor
 	}
-	return optionAliases[r]
+	return 0
 }
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -389,17 +384,18 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case sessionOpenMsg:
 		if msg.err != nil {
-			m.err = fmt.Errorf("open session: %w", msg.err)
+			m.launchErr = fmt.Errorf("open session: %w", msg.err)
 		}
 		return m, nil
 
 	case monitorOpenMsg:
 		if msg.err != nil {
-			m.err = fmt.Errorf("monitor: %w", msg.err)
+			m.launchErr = fmt.Errorf("monitor: %w", msg.err)
 		}
 		return m, nil
 
 	case tea.KeyMsg:
+		m.launchErr = nil
 		if m.questionMode != 0 {
 			return m.updateQuestionPicker(msg)
 		}
@@ -1186,6 +1182,13 @@ func (m model) renderStatusBar() string {
 			Width(m.width).
 			Foreground(lipgloss.Color("9")).
 			Render(truncateCols(msg, m.width))
+	}
+
+	if m.launchErr != nil {
+		return lipgloss.NewStyle().
+			Width(m.width).
+			Foreground(lipgloss.Color("9")).
+			Render(truncateCols(oneLine(m.launchErr.Error()), m.width))
 	}
 
 	count := fmt.Sprintf("%d matches", len(m.filtered))

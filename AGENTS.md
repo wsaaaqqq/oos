@@ -94,7 +94,7 @@ Performance gotcha: do **not** turn `LoadAllMessages` into per-session `session_
 
 - `paletteItems` in `tui.go` is the single list behind the `Ctrl+K` menu; each row carries an action constant.
 - Actions are mnemonic letters shared by the palette and the `Ctrl+O` prefix: `o` open, `u` user questions, `c` copy path, `m` monitor, `d` delete, `q` quit.
-- Alt/Option keeps its historical letters (`S` questions, `Q` copy, `M` monitor). `shortcutKey` maps both Meta keys and the macOS composed characters (`optionAliases`) to the same action constants.
+- Alt/Option keeps its historical letters (`S` questions, `Q` copy, `M` monitor). `shortcutKey` requires Alt/Meta; composed characters such as `ß` must reach the search field.
 - The `Ctrl+O` prefix consumes exactly one key; anything unrecognized cancels it.
 
 ## Release
@@ -147,7 +147,6 @@ Gitee token: stored in Windows Credential Manager (`git:https://gitee.com`), ret
 - `oos.exe` binary is NOT committed; `.gitignore` excludes `*.exe`
 - GoReleaser uses `archives.format: binary`, meaning release assets are single files with no .zip/.tar.gz wrapper
 - On macOS/Linux, Enter and Alt+M must launch via `tea.ExecProcess`, not `cmd.Start()`. A nil `Stdin`/`Stdout` in `os/exec` means /dev/null, so `Start()` runs the child detached from the terminal: nothing renders and the TUI gives no feedback
-- macOS terminals default to sending Option+letter as a composed character (iTerm2 `Option Key Sends = 0` → `œ`/`ß`/`µ`), not ESC+letter, and tmux passes those characters through unchanged. `optionAliases` in `keys_darwin.go` maps them back to the Alt/Q/S/M actions; without it those shortcuts silently type into the search filter. The mapping is US-layout-specific (on a German layout `ß` is a normal key, so typing it triggers the picker)
 - `install.sh`/`install.ps1` expect release assets named `oos_{os}_{arch}`, NOT `{project_name}_{os}_{arch}`
 - The GoReleaser `name_template` is `oos_{{ .Os }}_{{ .Arch }}`
 - On Windows, `openSessionBg()`/`spawnMonitor()` open a Windows Terminal tab via `wt -w 0 nt` (`-w 0` reuses the current window). They locate `wt.exe` under `%LOCALAPPDATA%\Microsoft\WindowsApps` instead of relying on PATH

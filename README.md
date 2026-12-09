@@ -96,6 +96,8 @@ Type a keyword, see matching sessions from all projects instantly. `↑` / `↓`
 | `Ctrl+D` | delete session (press twice to confirm) |
 | `Esc` | quit |
 
+On macOS, configure your terminal to send Option as Meta or Esc+ to use the `Opt` shortcuts. If Option produces text, use `Ctrl+K` or `Ctrl+O` for actions.
+
 ### Display Columns
 
 | Column | Width | Description |
