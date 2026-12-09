@@ -21,7 +21,7 @@ No test suite. `go build` + `go vet` is the only verification. CI runs `go vet .
 session.go   — SQLite read-only: loads session + part tables, only at startup
 filter.go    — keyword parsing + in-memory matching, called on every keystroke
 tui.go       — bubbletea TUI: search bar, result list (3-column fixed-width), status bar
-main.go      — entrypoint, runs TUI, then execs `opencode -s <id>` on Enter
+main.go      — entrypoint (version/upgrade/monitor flags), runs TUI
 ```
 
 All files are `package main`. No internal packages.
@@ -88,6 +88,15 @@ Performance gotcha: do **not** turn `LoadAllMessages` into per-session `session_
 - Actions: Enter opens a menu with Fork (OpenCode API `POST /session/:sessionID/fork`; boundary user message is excluded, so restore it to the new TUI input using `/tui/append-prompt`) or Copy question text. `Ctrl+D` anywhere in the picker immediately deletes the whole session.
 - Fork uses a temporary loopback `opencode serve` with generated Basic Auth credentials; `ForkSessionAtMessage` must clean up that server on every path. The new TUI gets its own explicit loopback port and credentials so oos can append the restored prompt without submitting it.
 
+## Keyboard handling
+
+`Update` checks keys in this order: question picker → `Ctrl+K` action palette → `Ctrl+O` prefix → Alt/Option shortcuts → `Ctrl+D` → text input.
+
+- `paletteItems` in `tui.go` is the single list behind the `Ctrl+K` menu; each row carries an action constant.
+- Actions are mnemonic letters shared by the palette and the `Ctrl+O` prefix: `o` open, `u` user questions, `c` copy path, `m` monitor, `d` delete, `q` quit.
+- Alt/Option keeps its historical letters (`S` questions, `Q` copy, `M` monitor). `shortcutKey` maps both Meta keys and the macOS composed characters (`optionAliases`) to the same action constants.
+- The `Ctrl+O` prefix consumes exactly one key; anything unrecognized cancels it.
+
 ## Release
 
 Do NOT tag or publish unless the user explicitly says "发版", "发布", "release", or similar.
@@ -137,6 +146,8 @@ Gitee token: stored in Windows Credential Manager (`git:https://gitee.com`), ret
 
 - `oos.exe` binary is NOT committed; `.gitignore` excludes `*.exe`
 - GoReleaser uses `archives.format: binary`, meaning release assets are single files with no .zip/.tar.gz wrapper
+- On macOS/Linux, Enter and Alt+M must launch via `tea.ExecProcess`, not `cmd.Start()`. A nil `Stdin`/`Stdout` in `os/exec` means /dev/null, so `Start()` runs the child detached from the terminal: nothing renders and the TUI gives no feedback
+- macOS terminals default to sending Option+letter as a composed character (iTerm2 `Option Key Sends = 0` → `œ`/`ß`/`µ`), not ESC+letter, and tmux passes those characters through unchanged. `optionAliases` in `keys_darwin.go` maps them back to the Alt/Q/S/M actions; without it those shortcuts silently type into the search filter. The mapping is US-layout-specific (on a German layout `ß` is a normal key, so typing it triggers the picker)
 - `install.sh`/`install.ps1` expect release assets named `oos_{os}_{arch}`, NOT `{project_name}_{os}_{arch}`
 - The GoReleaser `name_template` is `oos_{{ .Os }}_{{ .Arch }}`
 - On Windows, `openSessionBg()`/`spawnMonitor()` open a Windows Terminal tab via `wt -w 0 nt` (`-w 0` reuses the current window). They locate `wt.exe` under `%LOCALAPPDATA%\Microsoft\WindowsApps` instead of relying on PATH

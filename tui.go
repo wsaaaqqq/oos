@@ -36,6 +36,9 @@ type model struct {
 	selected      *Session
 	confirmDelete bool
 	pendingDelID  string
+	paletteMode   bool
+	paletteCur    int
+	prefixMode    bool
 	questionMode  int // 0 closed, 1 question list, 2 action menu
 	questionBusy  bool
 	questionError string
@@ -88,6 +91,41 @@ type dbErrMsg struct {
 
 type sessionDeletedMsg struct {
 	id string
+}
+
+// Session actions are identified by their mnemonic letter in the Ctrl+O
+// prefix menu (o open, u user questions, c copy path, m monitor, d delete,
+// q quit).
+const (
+	actOpen      = 'o'
+	actQuestions = 'u'
+	actCopy      = 'c'
+	actMonitor   = 'm'
+	actDelete    = 'd'
+	actQuit      = 'q'
+)
+
+type paletteItem struct {
+	label  string
+	hint   string
+	action rune
+}
+
+var paletteItems = []paletteItem{
+	{"Open selected session", "Enter", actOpen},
+	{"User questions", "Ctrl+O u / " + altKeyLabel + "+S", actQuestions},
+	{"Copy project path", "Ctrl+O c / " + altKeyLabel + "+Q", actCopy},
+	{"Live monitor", "Ctrl+O m / " + altKeyLabel + "+M", actMonitor},
+	{"Delete session", "Ctrl+D", actDelete},
+	{"Quit", "Ctrl+O q / Esc", actQuit},
+}
+
+type sessionOpenMsg struct {
+	err error
+}
+
+type monitorOpenMsg struct {
+	err error
 }
 
 func (m model) Init() tea.Cmd {
@@ -222,6 +260,28 @@ func (m model) msgMap() map[string][]string {
 	return m.allMsgs
 }
 
+// shortcutKey maps an Option/Alt key press to its action, or 0. macOS
+// terminals that leave Option at Normal send a composed character instead of
+// a Meta key, so both forms are accepted (see optionAliases).
+func shortcutKey(msg tea.KeyMsg) rune {
+	if len(msg.Runes) != 1 || msg.Paste {
+		return 0
+	}
+	r := msg.Runes[0]
+	if msg.Alt {
+		switch r {
+		case 's', 'S':
+			return actQuestions
+		case 'q', 'Q':
+			return actCopy
+		case 'm', 'M':
+			return actMonitor
+		}
+		return 0
+	}
+	return optionAliases[r]
+}
+
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmds []tea.Cmd
 	var cmd tea.Cmd
@@ -327,68 +387,63 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.scrollOff = calcScrollOff(m.scrollOff, m.cursor, m.visibleSlots())
 		return m, nil
 
+	case sessionOpenMsg:
+		if msg.err != nil {
+			m.err = fmt.Errorf("open session: %w", msg.err)
+		}
+		return m, nil
+
+	case monitorOpenMsg:
+		if msg.err != nil {
+			m.err = fmt.Errorf("monitor: %w", msg.err)
+		}
+		return m, nil
+
 	case tea.KeyMsg:
 		if m.questionMode != 0 {
 			return m.updateQuestionPicker(msg)
 		}
-		if msg.Alt && len(msg.Runes) > 0 && (msg.Runes[0] == 's' || msg.Runes[0] == 'S') {
-			if m.cursor >= 0 && m.cursor < len(m.filtered) {
-				s := m.filtered[m.cursor]
-				m.questionSess = s
-				m.questionMode = 1
-				m.questionBusy = true
-				m.questionError = ""
-				m.questions = nil
-				m.questionHits = nil
-				m.questionCur = -1
-				m.questionOff = 0
-				m.questionPick = UserQuestion{}
-				m.questionInput = textinput.New()
-				m.questionInput.Placeholder = "filter user questions..."
-				m.questionInput.Prompt = ""
-				m.questionInput.CharLimit = 200
-				m.questionInput.Focus()
-				m.questionInput.Width = max(12, int(float64(m.width)*0.9)-14)
-				return m, loadUserQuestionsCmd(m.dbPath, s.ID)
-			}
-			return m, nil
+		if m.paletteMode {
+			return m.updatePalette(msg)
 		}
-		if msg.Alt && len(msg.Runes) > 0 && (msg.Runes[0] == 'q' || msg.Runes[0] == 'Q') {
-			m.confirmDelete = false
-			if m.cursor >= 0 && m.cursor < len(m.filtered) {
-				dir := m.filtered[m.cursor].Directory
-				if len(dir) >= 2 && dir[1] == ':' {
-					dir = strings.ReplaceAll(dir, "/", "\\")
-				}
-				if err := clipboard.WriteAll(dir); err != nil {
-					m.err = fmt.Errorf("clipboard: %w", err)
+		if m.prefixMode {
+			m.prefixMode = false
+			if len(msg.Runes) == 1 && !msg.Alt {
+				switch msg.Runes[0] {
+				case 'o', 'O':
+					return m.runAction(actOpen)
+				case 'u', 'U':
+					return m.runAction(actQuestions)
+				case 'c', 'C':
+					return m.runAction(actCopy)
+				case 'm', 'M':
+					return m.runAction(actMonitor)
+				case 'd', 'D':
+					return m.runAction(actDelete)
+				case 'q', 'Q':
+					return m.runAction(actQuit)
 				}
 			}
 			return m, nil
 		}
-		if msg.Alt && len(msg.Runes) > 0 && (msg.Runes[0] == 'm' || msg.Runes[0] == 'M') {
+		if msg.Type == tea.KeyCtrlO {
+			m.prefixMode = true
 			m.confirmDelete = false
-			id := ""
-			if m.cursor >= 0 && m.cursor < len(m.filtered) {
-				id = m.filtered[m.cursor].ID
-			}
-			if err := spawnMonitor(id); err != nil {
-				m.err = fmt.Errorf("spawn monitor: %w", err)
-			}
+			m.pendingDelID = ""
 			return m, nil
+		}
+		if msg.Type == tea.KeyCtrlK {
+			m.paletteMode = true
+			m.paletteCur = 0
+			m.confirmDelete = false
+			m.pendingDelID = ""
+			return m, nil
+		}
+		if action := shortcutKey(msg); action != 0 {
+			return m.runAction(action)
 		}
 		if msg.Type == tea.KeyCtrlD {
-			if m.cursor >= 0 && m.cursor < len(m.filtered) {
-				id := m.filtered[m.cursor].ID
-				if m.confirmDelete && m.pendingDelID == id {
-					m.confirmDelete = false
-					m.pendingDelID = ""
-					return m, deleteSessionCmd(id)
-				}
-				m.confirmDelete = true
-				m.pendingDelID = id
-			}
-			return m, nil
+			return m.runAction(actDelete)
 		}
 		m.confirmDelete = false
 		m.pendingDelID = ""
@@ -397,14 +452,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 
 		case tea.KeyEnter:
-			if m.cursor >= 0 && m.cursor < len(m.filtered) {
-				s := m.filtered[m.cursor]
-				err := openSessionBg(s)
-				if err != nil {
-					fmt.Fprintf(os.Stderr, "oos: openSessionBg error: %v\n", err)
-				}
-			}
-			return m, nil
+			return m.runAction(actOpen)
 
 		case tea.KeyUp:
 			if m.cursor > 0 {
@@ -471,6 +519,141 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	return m, tea.Batch(cmds...)
+}
+
+func (m model) runAction(action rune) (tea.Model, tea.Cmd) {
+	if action != actDelete {
+		m.confirmDelete = false
+		m.pendingDelID = ""
+	}
+	switch action {
+	case actOpen:
+		if m.cursor >= 0 && m.cursor < len(m.filtered) {
+			return m, openSessionCmd(m.filtered[m.cursor])
+		}
+	case actQuestions:
+		if m.cursor >= 0 && m.cursor < len(m.filtered) {
+			s := m.filtered[m.cursor]
+			m.questionSess = s
+			m.questionMode = 1
+			m.questionBusy = true
+			m.questionError = ""
+			m.questions = nil
+			m.questionHits = nil
+			m.questionCur = -1
+			m.questionOff = 0
+			m.questionPick = UserQuestion{}
+			m.questionInput = textinput.New()
+			m.questionInput.Placeholder = "filter user questions..."
+			m.questionInput.Prompt = ""
+			m.questionInput.CharLimit = 200
+			m.questionInput.Focus()
+			m.questionInput.Width = max(12, int(float64(m.width)*0.9)-14)
+			return m, loadUserQuestionsCmd(m.dbPath, s.ID)
+		}
+	case actCopy:
+		if m.cursor >= 0 && m.cursor < len(m.filtered) {
+			dir := m.filtered[m.cursor].Directory
+			if len(dir) >= 2 && dir[1] == ':' {
+				dir = strings.ReplaceAll(dir, "/", "\\")
+			}
+			if err := clipboard.WriteAll(dir); err != nil {
+				m.err = fmt.Errorf("clipboard: %w", err)
+			}
+		}
+	case actMonitor:
+		id := ""
+		if m.cursor >= 0 && m.cursor < len(m.filtered) {
+			id = m.filtered[m.cursor].ID
+		}
+		return m, monitorCmd(id)
+	case actDelete:
+		if m.cursor >= 0 && m.cursor < len(m.filtered) {
+			id := m.filtered[m.cursor].ID
+			if m.confirmDelete && m.pendingDelID == id {
+				m.confirmDelete = false
+				m.pendingDelID = ""
+				return m, deleteSessionCmd(id)
+			}
+			m.confirmDelete = true
+			m.pendingDelID = id
+		}
+	case actQuit:
+		return m, tea.Quit
+	}
+	return m, nil
+}
+
+func (m model) updatePalette(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.Type {
+	case tea.KeyEsc, tea.KeyCtrlK:
+		m.paletteMode = false
+		return m, nil
+	case tea.KeyCtrlC:
+		return m, tea.Quit
+	case tea.KeyUp:
+		if m.paletteCur > 0 {
+			m.paletteCur--
+		}
+	case tea.KeyDown:
+		if m.paletteCur < len(paletteItems)-1 {
+			m.paletteCur++
+		}
+	case tea.KeyHome:
+		m.paletteCur = 0
+	case tea.KeyEnd:
+		m.paletteCur = len(paletteItems) - 1
+	case tea.KeyEnter:
+		action := paletteItems[m.paletteCur].action
+		m.paletteMode = false
+		return m.runAction(action)
+	}
+	return m, nil
+}
+
+func (m model) renderPalette() string {
+	panelW := min(64, m.width)
+	if panelW < 40 {
+		panelW = min(40, m.width)
+	}
+	innerW := max(10, panelW-4)
+	labelW := innerW - 18
+	if labelW < 10 {
+		labelW = 10
+	}
+
+	var lines []string
+	lines = append(lines, lipgloss.NewStyle().Bold(true).Render("Actions"))
+	lines = append(lines, "")
+	for i, item := range paletteItems {
+		prefix := "  "
+		if i == m.paletteCur {
+			prefix = "> "
+		}
+		label := padCols(prefix+item.label, labelW)
+		hint := padCols(item.hint, innerW-labelW)
+		line := label + hint
+		if i == m.paletteCur {
+			line = lipgloss.NewStyle().
+				Width(innerW).
+				Background(lipgloss.Color("12")).
+				Foreground(lipgloss.Color("0")).
+				Bold(true).
+				Render(line)
+		}
+		lines = append(lines, line)
+	}
+	lines = append(lines, "")
+	lines = append(lines, lipgloss.NewStyle().Foreground(lipgloss.Color("240")).Render("↑/↓ select  Enter run  Esc close"))
+
+	panel := lipgloss.NewStyle().
+		Border(lipgloss.RoundedBorder()).
+		BorderForeground(lipgloss.Color("63")).
+		Padding(0, 1).
+		Width(panelW - 2).
+		Render(lipgloss.JoinVertical(lipgloss.Left, lines...))
+
+	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, panel)
 }
 
 func (m model) visibleSlots() int {
@@ -742,6 +925,9 @@ func (m model) View() string {
 	if m.questionMode != 0 {
 		return m.renderQuestionPicker()
 	}
+	if m.paletteMode {
+		return m.renderPalette()
+	}
 	if !m.ready {
 		return "Loading sessions..."
 	}
@@ -976,6 +1162,14 @@ func ctxSnippet(text string, keywords []string, maxCols int) string {
 }
 
 func (m model) renderStatusBar() string {
+	if m.prefixMode {
+		msg := "Ctrl+O  o open  u questions  c copy  m monitor  d delete  q quit  esc cancel"
+		return lipgloss.NewStyle().
+			Width(m.width).
+			Foreground(lipgloss.Color("11")).
+			Render(truncateCols(msg, m.width))
+	}
+
 	if m.confirmDelete {
 		title := ""
 		for _, s := range m.filtered {
@@ -995,7 +1189,7 @@ func (m model) renderStatusBar() string {
 	}
 
 	count := fmt.Sprintf("%d matches", len(m.filtered))
-	keys := "Alt+Q copy  Alt+M monitor  Ctrl+D delete  esc quit"
+	keys := "Ctrl+K actions  Ctrl+O prefix  Ctrl+D delete  esc quit"
 
 	countWidth := displayWidth(count) + 2
 	avail := m.width - countWidth
@@ -1154,19 +1348,4 @@ func runTUI(dbPath string, initialQuery string) (*Session, error) {
 	)
 	_, err := p.Run()
 	return nil, err
-}
-
-func openSession(s Session) error {
-	bin, err := exec.LookPath("opencode")
-	if err != nil {
-		return fmt.Errorf("opencode not found: %w", err)
-	}
-
-	cmd := exec.Command(bin, "-s", s.ID)
-	cmd.Dir = s.Directory
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-
-	return cmd.Run()
 }

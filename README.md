@@ -78,7 +78,7 @@ oos -m               # global monitor: all sessions' newest messages
 
 Type a keyword, see matching sessions from all projects instantly. `↑` / `↓` to pick the session, `Enter` to open and continue the conversation.
 
-`Alt+Q` copy project path  ·  `Ctrl+D` twice to delete  ·  `Esc` quit
+`Ctrl+K` actions menu  ·  `Ctrl+O` then `c` copy project path  ·  `Ctrl+D` twice to delete  ·  `Esc` quit
 
 ### Keyboard Shortcuts
 
@@ -86,11 +86,13 @@ Type a keyword, see matching sessions from all projects instantly. `↑` / `↓`
 |---|---|
 | type keywords | real-time filter, space-separated AND logic, `!key` to exclude |
 | `↑` / `↓` | move selection (`↑` at top deselects) |
-| `Enter` | `cd` to project dir + open session with `opencode -s <id>` in a new tab (the tab stays open after you quit opencode) |
-| `Alt+S` | show all user questions in the selected session |
+| `Enter` | open the session with `opencode -s <id>` in the project dir. macOS/Linux: suspends oos and runs it in the current terminal, returning to the list when it exits. Windows: opens a new tab that stays open after you quit opencode |
+| `Ctrl+K` | actions menu: open, user questions, copy path, monitor, delete, quit |
+| `Ctrl+O` then `o` / `u` / `c` / `m` / `d` / `q` | prefix shortcuts: open, user questions, copy path, monitor, delete, quit (`Esc` cancels the prefix) |
+| `Alt+S` / `Opt+S` | show all user questions in the selected session |
 | `Ctrl+W` | delete last keyword |
-| `Alt+Q` | copy project directory path to clipboard |
-| `Alt+M` | open live monitor for selected session (no selection = global monitor) |
+| `Alt+Q` / `Opt+Q` | copy project directory path to clipboard |
+| `Alt+M` / `Opt+M` | open live monitor for selected session (no selection = global monitor). macOS/Linux: in the current terminal, back to oos when you quit it. Windows: new tab |
 | `Ctrl+D` | delete session (press twice to confirm) |
 | `Esc` | quit |
 
@@ -136,7 +138,7 @@ oos -m         # all top-level sessions, newest 300 messages
 
 Scroll with `↑` / `↓` / `PgUp` / `PgDn`. Quit with `q` or `Ctrl+C`.
 
-Open from the main TUI with `Alt+M`: with a selection it monitors that session, without one it opens the global monitor.
+Open from the main TUI with `Alt+M`: with a selection it monitors that session, without one it opens the global monitor. macOS/Linux: the monitor takes over the current terminal and returns to the oos list when you quit it. Windows: it opens in a new tab.
 
 ## How It Works
 

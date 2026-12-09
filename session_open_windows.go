@@ -10,6 +10,8 @@ import (
 	"strings"
 	"syscall"
 	"unsafe"
+
+	tea "github.com/charmbracelet/bubbletea"
 )
 
 func windowsTerminalPath() (string, bool) {
@@ -102,6 +104,22 @@ func openSessionBg(s Session) error {
 	cmd := exec.Command("cmd", args...)
 	cmd.Dir = s.Directory
 	return cmd.Start()
+}
+
+// openSessionCmd keeps the existing Windows behaviour: open the session in a
+// new terminal tab and leave the oos list running.
+func openSessionCmd(s Session) tea.Cmd {
+	return func() tea.Msg {
+		return sessionOpenMsg{err: openSessionBg(s)}
+	}
+}
+
+// monitorCmd keeps the existing Windows behaviour: open the monitor in a new
+// terminal tab and leave the oos list running.
+func monitorCmd(sessionID string) tea.Cmd {
+	return func() tea.Msg {
+		return monitorOpenMsg{err: spawnMonitor(sessionID)}
+	}
 }
 
 func startSessionTabWithServer(s Session, port int, username, password string) error {
